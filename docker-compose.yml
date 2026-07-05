@@ -2,6 +2,7 @@ services:
   mariadb:
     image: mariadb:11.7.2
     container_name: abs-mariadb
+    restart: unless-stopped
     environment:
       - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD}
       - MARIADB_USER=${MARIADB_USER}
@@ -14,80 +15,79 @@ services:
     volumes:
       - mariadb_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "root", "-p${MARIADB_ROOT_PASSWORD}"]
+      test: ["CMD-SHELL", "mariadb-admin ping -h localhost -u root -p\"$$MARIADB_ROOT_PASSWORD\" || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - moodle_network
+      - wordpress_network
 
-  moodle:
-    image: abstechnology/moodle-standard:5.2.1-plus-r1
-    container_name: abs-moodle
+  wordpress:
+    image: ${WORDPRESS_IMAGE:-abstechnology/wordpress-standard}:${WORDPRESS_TAG:-7.0-r3}
+    container_name: abs-wordpress
+    restart: unless-stopped
     ports:
       - "80:8080"
       - "443:8443"
     environment:
-      # Moodle Admin Configuration
-      - MOODLE_USERNAME=${MOODLE_USERNAME}
-      - MOODLE_PASSWORD=${MOODLE_PASSWORD}
-      - MOODLE_EMAIL=${MOODLE_EMAIL}
-      
-      # Moodle Site Configuration
-      - MOODLE_SITE_NAME=${MOODLE_SITE_NAME}
-      - MOODLE_SITE_FULLNAME=${MOODLE_SITE_FULLNAME}
-      - MOODLE_SITE_SHORTNAME=${MOODLE_SITE_SHORTNAME}
-      - MOODLE_CRON_MINUTES=${MOODLE_CRON_MINUTES}
-      
-      # Database Configuration
-      - MOODLE_DATABASE_TYPE=${MOODLE_DATABASE_TYPE}
-      - MOODLE_DATABASE_HOST=${MOODLE_DATABASE_HOST}
-      - MOODLE_DATABASE_PORT_NUMBER=${MOODLE_DATABASE_PORT_NUMBER}
-      - MOODLE_DATABASE_USER=${MARIADB_USER}
-      - MOODLE_DATABASE_PASSWORD=${MARIADB_PASSWORD}
-      - MOODLE_DATABASE_NAME=${MARIADB_DATABASE}
-      
-      # PHP Configuration Limits
+      - WORDPRESS_USERNAME=${WORDPRESS_USERNAME}
+      - WORDPRESS_PASSWORD=${WORDPRESS_PASSWORD}
+      - WORDPRESS_EMAIL=${WORDPRESS_EMAIL}
+      - WORDPRESS_SITE_TITLE=${WORDPRESS_SITE_TITLE}
+      - WORDPRESS_SITE_URL=${WORDPRESS_SITE_URL:-}
+      - WORDPRESS_TABLE_PREFIX=${WORDPRESS_TABLE_PREFIX:-wp_}
+      - WORDPRESS_CRON_MINUTES=${WORDPRESS_CRON_MINUTES}
+      - WORDPRESS_PRODUCTION_MODE=${WORDPRESS_PRODUCTION_MODE:-no}
+
+      - WORDPRESS_DATABASE_TYPE=${WORDPRESS_DATABASE_TYPE}
+      - WORDPRESS_DATABASE_HOST=${WORDPRESS_DATABASE_HOST}
+      - WORDPRESS_DATABASE_PORT_NUMBER=${WORDPRESS_DATABASE_PORT_NUMBER}
+      - WORDPRESS_DATABASE_USER=${MARIADB_USER}
+      - WORDPRESS_DATABASE_PASSWORD=${MARIADB_PASSWORD}
+      - WORDPRESS_DATABASE_NAME=${MARIADB_DATABASE}
+
       - PHP_MEMORY_LIMIT=${PHP_MEMORY_LIMIT}
       - PHP_MAX_INPUT_VARS=${PHP_MAX_INPUT_VARS}
       - PHP_MAX_FILE_UPLOADS=${PHP_MAX_FILE_UPLOADS}
       - PHP_POST_MAX_SIZE=${PHP_POST_MAX_SIZE}
       - PHP_UPLOAD_MAX_FILESIZE=${PHP_UPLOAD_MAX_FILESIZE}
       - PHP_MAX_EXECUTION_TIME=${PHP_MAX_EXECUTION_TIME}
-      
-      # MariaDB Connection Configuration
-      - MARIADB_HOST=${MOODLE_DATABASE_HOST}
-      - MARIADB_PORT_NUMBER=${MOODLE_DATABASE_PORT_NUMBER}
-      - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD}
-      - MARIADB_PASSWORD=${MARIADB_PASSWORD}
-      
-      # Proxy Configuration
-      - MOODLE_REVERSEPROXY=${MOODLE_REVERSEPROXY}
-      - MOODLE_SSLPROXY=${MOODLE_SSLPROXY}
 
-      # Upgrade behavior (see env.example for details)
-      - MOODLE_AUTO_DB_UPGRADE=${MOODLE_AUTO_DB_UPGRADE:-no}
-      - MOODLE_BACKUP_DIR=${MOODLE_BACKUP_DIR:-/var/www/moodle-backups}
-      - MOODLE_UPGRADE_RETENTION=${MOODLE_UPGRADE_RETENTION:-5}
+      - MARIADB_HOST=${WORDPRESS_DATABASE_HOST}
+      - MARIADB_PORT_NUMBER=${WORDPRESS_DATABASE_PORT_NUMBER}
+      - MARIADB_USER=${MARIADB_USER}
+      - MARIADB_PASSWORD=${MARIADB_PASSWORD}
+      - MARIADB_DATABASE=${MARIADB_DATABASE}
+      # Bootstrap only: used once to create DB/user (skipped after .absi_db_initialized marker)
+      - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD}
+
+      - WORDPRESS_REVERSEPROXY=${WORDPRESS_REVERSEPROXY}
+      - WORDPRESS_SSLPROXY=${WORDPRESS_SSLPROXY}
+      - WORDPRESS_AUTO_DB_UPGRADE=${WORDPRESS_AUTO_DB_UPGRADE:-no}
+      - WORDPRESS_BACKUP_DIR=${WORDPRESS_BACKUP_DIR:-/var/www/wordpress-backups}
+      - WORDPRESS_UPGRADE_RETENTION=${WORDPRESS_UPGRADE_RETENTION:-5}
+
+      - WORDPRESS_INSTALL_DEMO=${WORDPRESS_INSTALL_DEMO:-yes}
+      - WORDPRESS_DEMO_SITE_ID=${WORDPRESS_DEMO_SITE_ID:-59018}
+      - WORDPRESS_DEMO_PAGE_BUILDER=${WORDPRESS_DEMO_PAGE_BUILDER:-elementor}
 
     volumes:
-      - ./data/moodle:/var/www/html
-      - ./data/moodledata:/var/www/moodledata
-      - ./data/moodle-backups:/var/www/moodle-backups
+      - ./data/wordpress:/var/www/html
+      - ./data/wordpress-backups:/var/www/wordpress-backups
     depends_on:
       mariadb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "sh", "-c", "if [ \"$$MOODLE_SSLPROXY\" = \"yes\" ]; then curl -f -k https://localhost:8443/login/index.php; else curl -f http://localhost:8080/login/index.php; fi"]
+      test: ["CMD-SHELL", "if [ \"$$WORDPRESS_SSLPROXY\" = \"yes\" ]; then curl -f -k https://localhost:8443/wp-login.php; else curl -f http://localhost:8080/wp-login.php; fi"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 60s
+      start_period: 90s
     networks:
-      - moodle_network
+      - wordpress_network
 
 networks:
-  moodle_network:
+  wordpress_network:
     driver: bridge
 
 volumes:

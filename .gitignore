@@ -1,10 +1,8 @@
-# Moodle Data Directories
-# Ignore contents but keep directory structure
-data/moodle/*
-data/moodledata/*
-# Keep directory structure with .gitkeep files
-!data/moodle/.gitkeep
-!data/moodledata/.gitkeep
+# WordPress Data Directories
+data/wordpress/*
+data/wordpress-backups/*
+!data/wordpress/.gitkeep
+!data/wordpress-backups/.gitkeep
 
 # Environment file with sensitive information
 .env
@@ -41,4 +39,4 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
-*.tmp 
+*.tmp

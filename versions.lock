@@ -1,10 +1,20 @@
-# versions.lock — pinned build manifest (moodle-core-5-2-1-plus)
+# versions.lock — pinned build manifest (wordpress-core-7-0)
 # Single source of truth. Change here, then rebuild.
 
-MOODLE_VERSION := 5.2.1+
-MOODLE_RELEASE_PREFIX := 5.2.1
-MOODLE_STABLE_BRANCH := stable502
-MOODLE_DOWNLOAD_URL := https://download.moodle.org/download.php/direct/stable502/moodle-latest-502.tgz
-MOODLE_LAYOUT := 5
+DEBIAN_VERSION := 13
+WORDPRESS_VERSION := 7.0
+WORDPRESS_RELEASE_PREFIX := 7.0
+WORDPRESS_DOWNLOAD_URL := https://wordpress.org/wordpress-7.0.zip
 PHP_VERSION := 8.4
-DOCKER_TAG := 5.2.1-plus-r1
+MARIADB_VERSION := 11.7.2
+WP_CLI_VERSION := 2.11.0
+KADENCE_THEME_VERSION := 1.5.1
+KADENCE_BLOCKS_VERSION := 3.7.8
+STARTER_TEMPLATES_PLUGIN_VERSION := 4.6.3
+ELEMENTOR_VERSION := 4.1.4
+WPFORMS_LITE_VERSION := 1.10.2.1
+HEADER_FOOTER_ELEMENTOR_VERSION := 2.9.0
+SUREFORMS_VERSION := 2.12.0
+WORDPRESS_DEMO_SITE_ID := 59018
+WORDPRESS_DEMO_PAGE_BUILDER := elementor
+DOCKER_TAG := 7.0-r3

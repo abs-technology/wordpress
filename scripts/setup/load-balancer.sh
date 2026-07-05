@@ -3,27 +3,25 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# Load balancer setup script for Absi Technology Moodle
+# Load balancer setup script for Absi Technology WordPress
 . /scripts/lib/logging.sh
 . /scripts/lib/config.sh
 
 # Load centralized configuration
 load_config
 
-info "Setting up load balancer configuration..."
+info "Setting up load balancer configuration for WordPress..."
 
-# Create session directory for shared sessions
-SESSIONS_DIR="${MOODLE_DATA_DIR}/sessions"
-if [[ ! -d "$SESSIONS_DIR" ]]; then
-    info "Creating shared sessions directory: $SESSIONS_DIR"
-    mkdir -p "$SESSIONS_DIR"
-    chown -R $APP_USER:$APP_GROUP "$SESSIONS_DIR"
-    chmod 755 "$SESSIONS_DIR"
+UPLOADS_DIR="${WORDPRESS_DIR}/wp-content/uploads"
+if [[ ! -d "$UPLOADS_DIR" ]]; then
+    info "Creating uploads directory: $UPLOADS_DIR"
+    mkdir -p "$UPLOADS_DIR"
+    chown -R $APP_USER:$APP_GROUP "$UPLOADS_DIR"
+    chmod 775 "$UPLOADS_DIR"
 fi
 
-# Set proper permissions for moodledata
-chown -R $APP_USER:$APP_GROUP "$MOODLE_DATA_DIR"
-find "$MOODLE_DATA_DIR" -type d -exec chmod 755 {} +
-find "$MOODLE_DATA_DIR" -type f -exec chmod 644 {} +
+chown -R $APP_USER:$APP_GROUP "${WORDPRESS_DIR}/wp-content" 2>/dev/null || true
+find "${WORDPRESS_DIR}/wp-content" -type d -exec chmod 775 {} + 2>/dev/null || true
+find "${WORDPRESS_DIR}/wp-content" -type f -exec chmod 664 {} + 2>/dev/null || true
 
 info "Load balancer configuration completed" 

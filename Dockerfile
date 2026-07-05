@@ -1,8 +1,16 @@
-FROM debian:12-slim AS base
+FROM debian:13-slim AS base
 
-ARG MOODLE_VERSION=5.2.1+
-ARG MOODLE_RELEASE_PREFIX=5.2.1
-ARG MOODLE_DOWNLOAD_URL=https://download.moodle.org/download.php/direct/stable502/moodle-latest-502.tgz
+ARG WORDPRESS_VERSION=7.0
+ARG WORDPRESS_RELEASE_PREFIX=7.0
+ARG WORDPRESS_DOWNLOAD_URL=https://wordpress.org/wordpress-7.0.zip
+ARG KADENCE_THEME_VERSION=1.5.1
+ARG KADENCE_BLOCKS_VERSION=3.7.8
+ARG STARTER_TEMPLATES_PLUGIN_VERSION=4.6.3
+ARG ELEMENTOR_VERSION=4.1.4
+ARG WPFORMS_LITE_VERSION=1.10.2.1
+ARG HEADER_FOOTER_ELEMENTOR_VERSION=2.9.0
+ARG SUREFORMS_VERSION=2.12.0
+ARG WP_CLI_VERSION=2.11.0
 ARG PHP_VERSION=8.4
 ARG APACHE_VERSION=2.4
 ARG APP_USER=absiuser
@@ -10,16 +18,14 @@ ARG APP_GROUP=absiuser
 ARG APP_UID=1000
 ARG APP_GID=1000
 
-# Set environment variables
 ENV APACHE_RUN_DIR=/var/run/apache2
 ENV PHP_VERSION=$PHP_VERSION
 ENV APP_USER=$APP_USER
 ENV APP_GROUP=$APP_GROUP
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Security: Add Debian security repository and update to latest patches
-# Fix for CVE-2025-14087 and other security vulnerabilities
-RUN echo "deb http://security.debian.org/ bookworm-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list \
+RUN . /etc/os-release \
+    && echo "deb http://security.debian.org/ ${VERSION_CODENAME}-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list \
     && apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
@@ -64,8 +70,8 @@ RUN apt-get install -y --no-install-recommends \
     acl \
     ssl-cert \
     openssl \
-    git \
     unzip \
+    rsync \
     libcap2-bin \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
@@ -74,26 +80,22 @@ RUN apt-get install -y --no-install-recommends \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade \
         openssl \
-        libssl3 \
+        libssl3t64 \
         libnghttp2-14 \
         modsecurity-crs \
         locales \
         dpkg \
-    && dpkg-query -W -f='${Package} ${Version}\n' \
-        openssl libssl3 libnghttp2-14 modsecurity-crs locales dpkg \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-# Security: Remove unnecessary packages and clean up
 RUN apt-get autoremove -y \
     && apt-get autoclean -y
 
-# Install Composer for dependency management and security updates
-RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
-    && chmod +x /usr/local/bin/composer \
-    && rm -rf /tmp/composer-setup.php
+RUN curl -fsSL "https://github.com/wp-cli/wp-cli/releases/download/v${WP_CLI_VERSION}/wp-cli-${WP_CLI_VERSION}.phar" \
+        -o /usr/local/bin/wp \
+    && chmod +x /usr/local/bin/wp \
+    && wp --allow-root --version
 
-# Configure locale for UTF-8 support
 RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && \
     locale-gen && \
     update-locale LANG=en_US.UTF-8
@@ -102,19 +104,14 @@ ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
 
-# Enable PHP extensions
-
 RUN phpenmod mysqli pdo pdo_mysql opcache apcu imagick
 
-# Configure user and group with common UID/GID for bind volumes - Consolidated user creation
 RUN groupadd -g $APP_GID $APP_GROUP 2>/dev/null || true \
     && id -u $APP_USER >/dev/null 2>&1 || useradd -u $APP_UID -g $APP_GID -m -s /bin/bash $APP_USER \
     && usermod -a -G crontab $APP_USER 2>/dev/null || true
 
-# Create necessary directories
 RUN mkdir -p /var/www/html \
-           /var/www/moodledata \
-           /var/www/moodle-backups \
+           /var/www/wordpress-backups \
            /var/log/apache2 \
            /var/run/apache2 \
            /var/run/php \
@@ -124,7 +121,6 @@ RUN mkdir -p /var/www/html \
            /scripts/setup/ \
            /docker-entrypoint-init.d/
 
-# Set permissions for Apache directories
 RUN chown -R $APP_USER:$APP_GROUP /var/log/apache2 \
     && chown -R $APP_USER:$APP_GROUP /var/run/apache2 \
     && chown -R $APP_USER:$APP_GROUP /var/lock/apache2 \
@@ -141,78 +137,108 @@ RUN chown -R $APP_USER:$APP_GROUP /var/log/apache2 \
     && chmod 644 /var/log/apache2/error.log \
     && chmod 644 /var/log/apache2/other_vhosts_access.log
 
-# Copy streamlined scripts
 COPY scripts/entrypoint.sh /scripts/entrypoint.sh
-COPY scripts/moodle-run.sh /scripts/moodle-run.sh
-COPY scripts/verify-moodle-layout.sh /scripts/verify-moodle-layout.sh
+COPY scripts/wordpress-run.sh /scripts/wordpress-run.sh
+COPY scripts/verify-wordpress-layout.sh /scripts/verify-wordpress-layout.sh
 COPY scripts/setup/ /scripts/setup/
 COPY scripts/lib/ /scripts/lib/
 COPY scripts/post-init.d/ /docker-entrypoint-init.d/
-RUN chmod +x /scripts/verify-moodle-layout.sh
+RUN chmod +x /scripts/verify-wordpress-layout.sh
 
 # ================================
-# Moodle download stage (separate)
+# WordPress download stage
 # ================================
-FROM base AS moodle-downloader
+FROM base AS wordpress-downloader
 
-ARG MOODLE_VERSION
-ARG MOODLE_RELEASE_PREFIX
-ARG MOODLE_DOWNLOAD_URL
+ARG WORDPRESS_VERSION
+ARG WORDPRESS_RELEASE_PREFIX
+ARG WORDPRESS_DOWNLOAD_URL
 
-RUN curl -fsSL "${MOODLE_DOWNLOAD_URL}" -o /tmp/moodle.tgz \
-    && mkdir -p /opt/moodle-source \
-    && tar -xzf /tmp/moodle.tgz -C /opt/moodle-source --strip-components=1 \
-    && rm -f /tmp/moodle.tgz \
-    && MOODLE_VERSION="${MOODLE_VERSION}" MOODLE_RELEASE_PREFIX="${MOODLE_RELEASE_PREFIX}" \
-       bash /scripts/verify-moodle-layout.sh /opt/moodle-source
+RUN curl -fsSL "${WORDPRESS_DOWNLOAD_URL}" -o /tmp/wordpress.zip \
+    && mkdir -p /opt/wordpress-source \
+    && unzip -q /tmp/wordpress.zip -d /tmp \
+    && cp -a /tmp/wordpress/. /opt/wordpress-source/ \
+    && rm -rf /tmp/wordpress.zip /tmp/wordpress \
+    && WORDPRESS_VERSION="${WORDPRESS_VERSION}" WORDPRESS_RELEASE_PREFIX="${WORDPRESS_RELEASE_PREFIX}" \
+       bash /scripts/verify-wordpress-layout.sh /opt/wordpress-source
 
-# Composer: one pass with authoritative classmap (skip audit/platform check at build — slow).
-RUN cd /opt/moodle-source \
-    && composer install --no-dev --no-interaction --no-progress --optimize-autoloader \
-    && composer require "aws/aws-sdk-php:^3.371.4" \
-           --update-no-dev --no-interaction --no-progress \
-           --update-with-all-dependencies \
-           --optimize-autoloader \
-           --classmap-authoritative \
-    && AWS_SDK_VER=$(php -r "require 'vendor/autoload.php'; echo Aws\Sdk::VERSION;") \
-    && echo "aws-sdk-php version in image: $AWS_SDK_VER" \
-    && php -r "exit(version_compare('$AWS_SDK_VER', '3.371.4', '<') ? 1 : 0);" \
-    && composer clear-cache \
-    && rm -rf /root/.composer/cache \
-    && find /opt/moodle-source/vendor -type d -name ".git" -exec rm -rf {} + 2>/dev/null || true
+# ================================
+# Kadence theme + plugins (pre-baked for Coffee House demo import)
+# ================================
+FROM base AS wordpress-prebuilt
+
+ARG KADENCE_THEME_VERSION
+ARG KADENCE_BLOCKS_VERSION
+ARG STARTER_TEMPLATES_PLUGIN_VERSION
+ARG ELEMENTOR_VERSION
+ARG WPFORMS_LITE_VERSION
+ARG HEADER_FOOTER_ELEMENTOR_VERSION
+ARG SUREFORMS_VERSION
+
+RUN set -eux; \
+    download_plugin() { \
+        curl -fsSL "https://downloads.wordpress.org/plugin/${1}.${2}.zip" -o "/tmp/${1}.zip"; \
+        unzip -q "/tmp/${1}.zip" -d /opt/wordpress-prebuilt/plugins; \
+        rm -f "/tmp/${1}.zip"; \
+        test -d "/opt/wordpress-prebuilt/plugins/${1}"; \
+    }; \
+    curl -fsSL "https://downloads.wordpress.org/theme/kadence.${KADENCE_THEME_VERSION}.zip" -o /tmp/kadence.zip \
+    && mkdir -p /opt/wordpress-prebuilt/themes /opt/wordpress-prebuilt/plugins \
+    && unzip -q /tmp/kadence.zip -d /opt/wordpress-prebuilt/themes \
+    && rm -f /tmp/kadence.zip \
+    && test -d /opt/wordpress-prebuilt/themes/kadence \
+    && curl -fsSL "https://downloads.wordpress.org/plugin/kadence-blocks.${KADENCE_BLOCKS_VERSION}.zip" -o /tmp/kadence-blocks.zip \
+    && unzip -q /tmp/kadence-blocks.zip -d /opt/wordpress-prebuilt/plugins \
+    && rm -f /tmp/kadence-blocks.zip \
+    && test -d /opt/wordpress-prebuilt/plugins/kadence-blocks \
+    && curl -fsSL "https://downloads.wordpress.org/plugin/astra-sites.${STARTER_TEMPLATES_PLUGIN_VERSION}.zip" -o /tmp/astra-sites.zip \
+    && unzip -q /tmp/astra-sites.zip -d /opt/wordpress-prebuilt/plugins \
+    && rm -f /tmp/astra-sites.zip \
+    && test -d /opt/wordpress-prebuilt/plugins/astra-sites \
+    && download_plugin elementor "${ELEMENTOR_VERSION}" \
+    && download_plugin wpforms-lite "${WPFORMS_LITE_VERSION}" \
+    && download_plugin header-footer-elementor "${HEADER_FOOTER_ELEMENTOR_VERSION}" \
+    && download_plugin sureforms "${SUREFORMS_VERSION}"
 
 # ================================
 # Final stage
 # ================================
 FROM base AS final
 
-ARG MOODLE_VERSION
-ARG MOODLE_RELEASE_PREFIX
+ARG WORDPRESS_VERSION
+ARG WORDPRESS_RELEASE_PREFIX
+ARG KADENCE_THEME_VERSION
+ARG KADENCE_BLOCKS_VERSION
+ARG STARTER_TEMPLATES_PLUGIN_VERSION
 ARG PHP_VERSION
 
-LABEL org.opencontainers.image.version="${MOODLE_VERSION}" \
-      ai.absi.moodle.version="${MOODLE_VERSION}" \
-      ai.absi.moodle.release-prefix="${MOODLE_RELEASE_PREFIX}" \
-      ai.absi.moodle.layout="5" \
-      ai.absi.moodle.php="${PHP_VERSION}"
+LABEL org.opencontainers.image.version="${WORDPRESS_VERSION}" \
+      ai.absi.debian.version="13" \
+      ai.absi.wordpress.version="${WORDPRESS_VERSION}" \
+      ai.absi.wordpress.release-prefix="${WORDPRESS_RELEASE_PREFIX}" \
+      ai.absi.wordpress.php="${PHP_VERSION}" \
+      ai.absi.wordpress.kadence-theme="${KADENCE_THEME_VERSION}" \
+      ai.absi.wordpress.kadence-blocks="${KADENCE_BLOCKS_VERSION}" \
+      ai.absi.wordpress.starter-templates="${STARTER_TEMPLATES_PLUGIN_VERSION}" \
+      ai.absi.wordpress.demo="kadence-coffee-house-elementor"
 
-ENV MOODLE_VERSION=${MOODLE_VERSION} \
-    MOODLE_RELEASE_PREFIX=${MOODLE_RELEASE_PREFIX} \
-    MOODLE_LAYOUT=5
+ENV WORDPRESS_VERSION=${WORDPRESS_VERSION} \
+    WORDPRESS_RELEASE_PREFIX=${WORDPRESS_RELEASE_PREFIX}
 
-# Copy Moodle source from downloader stage
-COPY --from=moodle-downloader --chown=$APP_USER:$APP_GROUP /opt/moodle-source /opt/moodle-source
+COPY --from=wordpress-downloader --chown=$APP_USER:$APP_GROUP /opt/wordpress-source /opt/wordpress-source
+COPY --from=wordpress-prebuilt --chown=$APP_USER:$APP_GROUP /opt/wordpress-prebuilt /opt/wordpress-prebuilt
 
-# Override default Apache configuration for Docker
 COPY config/apache/apache2.conf /etc/apache2/apache2.conf
 COPY config/apache/sites/000-default.conf /etc/apache2/sites-available/000-default.conf
 COPY config/apache/sites/000-default-ssl.conf /etc/apache2/sites-available/000-default-ssl.conf
 COPY config/apache/conf/other-vhosts-access-log.conf /etc/apache2/conf-available/other-vhosts-access-log.conf
+COPY config/apache/conf/wordpress-hardening.conf /etc/apache2/conf-available/wordpress-hardening.conf
 COPY config/apache/conf/security2.conf /etc/apache2/conf-available/security2.conf
 RUN a2ensite 000-default.conf \
     && a2ensite 000-default-ssl.conf \
     && a2enconf other-vhosts-access-log \
     && a2enconf security2 \
+    && a2enconf wordpress-hardening \
     && a2enmod proxy_fcgi setenvif rewrite \
     && a2enmod mpm_prefork \
     && a2enmod ssl \
@@ -221,23 +247,20 @@ RUN a2ensite 000-default.conf \
     && a2enmod security2 \
     && a2enmod unique_id
 
-# Configure PHP for both FPM and Apache
 COPY config/php/php.ini /etc/php/${PHP_VERSION}/fpm/php.ini
 COPY config/php/php.ini /etc/php/${PHP_VERSION}/apache2/php.ini
 COPY config/php/pool.d/www.conf /etc/php/${PHP_VERSION}/fpm/pool.d/www.conf
 
-# Bake a self-signed TLS certificate for `localhost` and trust it system-wide.
 RUN openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
         -subj "/C=VN/ST=HCM/L=HCM/O=ABSI/CN=localhost" \
         -addext "subjectAltName=DNS:localhost,DNS:*.localhost,IP:127.0.0.1,IP:0.0.0.0" \
         -keyout /etc/ssl/private/localhost.key \
         -out /etc/ssl/certs/localhost.crt \
-    && cp /etc/ssl/certs/localhost.crt /usr/local/share/ca-certificates/moodle-localhost.crt \
+    && cp /etc/ssl/certs/localhost.crt /usr/local/share/ca-certificates/wordpress-localhost.crt \
     && update-ca-certificates \
     && chmod 644 /etc/ssl/certs/localhost.crt \
     && chmod 640 /etc/ssl/private/localhost.key
 
-# Set permissions for config directories and files so non-root user can modify at runtime
 RUN chown -R $APP_USER:$APP_GROUP /etc/apache2 \
     && chown -R $APP_USER:$APP_GROUP /etc/php/${PHP_VERSION}/fpm \
     && chown -R $APP_USER:$APP_GROUP /etc/php/${PHP_VERSION}/apache2 \
@@ -247,35 +270,30 @@ RUN chown -R $APP_USER:$APP_GROUP /etc/apache2 \
 RUN rm -f /etc/php/${PHP_VERSION}/cli/php.ini \
     && ln -s /etc/php/${PHP_VERSION}/fpm/php.ini /etc/php/${PHP_VERSION}/cli/php.ini
 
-# Configure Apache and PHP-FPM logs to stdout/stderr
 RUN ln -sf /dev/stdout /var/log/apache2/access.log \
     && ln -sf /dev/stderr /var/log/apache2/error.log \
     && ln -sf /dev/stdout /var/log/apache2/other_vhosts_access.log \
     && ln -sf /dev/stdout /var/log/php${PHP_VERSION}-fpm.log
 
-# Ensure permissions for data and log directories
-RUN chown -R $APP_USER:$APP_GROUP /var/www/moodledata \
-    && chmod -R 775 /var/www/moodledata \
-    && chown -R $APP_USER:$APP_GROUP /var/www/moodle-backups \
-    && chmod -R 775 /var/www/moodle-backups \
+RUN chown -R $APP_USER:$APP_GROUP /var/www/wordpress-backups \
+    && chmod -R 775 /var/www/wordpress-backups \
     && chown -R $APP_USER:$APP_GROUP /var/run/php \
     && chmod -R 775 /var/run/php \
     && chown -R $APP_USER:$APP_GROUP /scripts \
     && find /scripts -type f -exec chmod +x {} + \
     && find /docker-entrypoint-init.d/ -type f -exec chmod +x {} +
 
-
 RUN setcap 'cap_net_bind_service=+ep' /usr/sbin/apache2 \
     && getcap /usr/sbin/apache2
 
 WORKDIR /var/www/html
 
-# Explicit USER directive for Docker Scout detection - Remove duplicate user creation
 USER $APP_USER:$APP_GROUP
 
 EXPOSE 8080 8443
 
-# Entrypoint for container
-ENTRYPOINT ["/scripts/entrypoint.sh"]
-CMD ["/scripts/moodle-run.sh"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=5 \
+    CMD curl -f http://localhost:8080/wp-login.php || exit 1
 
+ENTRYPOINT ["/scripts/entrypoint.sh"]
+CMD ["/scripts/wordpress-run.sh"]

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verify versions.lock matches Dockerfile, Makefile, and docker-compose.yml.
+# Verify versions.lock matches Dockerfile, Makefile, docker-compose.yml, and cloudbuild.yaml.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,30 +27,42 @@ check_eq() {
     [[ "$expected" == "$actual" ]] || err "$label: expected '$expected', got '$actual'"
 }
 
-df_moodle=$(grep -E '^ARG MOODLE_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
-df_prefix=$(grep -E '^ARG MOODLE_RELEASE_PREFIX=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_wp=$(grep -E '^ARG WORDPRESS_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_prefix=$(grep -E '^ARG WORDPRESS_RELEASE_PREFIX=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
 df_php=$(grep -E '^ARG PHP_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
-df_url=$(grep -E '^ARG MOODLE_DOWNLOAD_URL=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2-)
+df_cli=$(grep -E '^ARG WP_CLI_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_url=$(grep -E '^ARG WORDPRESS_DOWNLOAD_URL=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2-)
+df_astra=$(grep -E '^ARG KADENCE_THEME_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_astra_sites=$(grep -E '^ARG KADENCE_BLOCKS_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_st=$(grep -E '^ARG STARTER_TEMPLATES_PLUGIN_VERSION=' "$ROOT/Dockerfile" | head -1 | cut -d= -f2)
+df_debian=$(grep -E '^FROM debian:' "$ROOT/Dockerfile" | head -1 | sed 's/FROM debian://;s/-slim.*//')
 
-check_eq "Dockerfile MOODLE_VERSION" "$MOODLE_VERSION" "$df_moodle"
-check_eq "Dockerfile MOODLE_RELEASE_PREFIX" "$MOODLE_RELEASE_PREFIX" "$df_prefix"
+check_eq "Dockerfile WORDPRESS_VERSION" "$WORDPRESS_VERSION" "$df_wp"
+check_eq "Dockerfile WORDPRESS_RELEASE_PREFIX" "$WORDPRESS_RELEASE_PREFIX" "$df_prefix"
 check_eq "Dockerfile PHP_VERSION" "$PHP_VERSION" "$df_php"
-check_eq "Dockerfile MOODLE_DOWNLOAD_URL" "$MOODLE_DOWNLOAD_URL" "$df_url"
+check_eq "Dockerfile WP_CLI_VERSION" "$WP_CLI_VERSION" "$df_cli"
+check_eq "Dockerfile WORDPRESS_DOWNLOAD_URL" "$WORDPRESS_DOWNLOAD_URL" "$df_url"
+check_eq "Dockerfile KADENCE_THEME_VERSION" "$KADENCE_THEME_VERSION" "$df_astra"
+check_eq "Dockerfile KADENCE_BLOCKS_VERSION" "$KADENCE_BLOCKS_VERSION" "$df_astra_sites"
+check_eq "Dockerfile STARTER_TEMPLATES_PLUGIN_VERSION" "$STARTER_TEMPLATES_PLUGIN_VERSION" "$df_st"
+check_eq "Dockerfile DEBIAN_VERSION" "$DEBIAN_VERSION" "$df_debian"
 
 mk_tag=$(grep -E '^TAG\s+\?=' "$ROOT/Makefile" | head -1 | awk '{print $3}')
 if [[ "$mk_tag" != "$DOCKER_TAG" && "$mk_tag" != '$(DOCKER_TAG)' ]]; then
     err "Makefile TAG: expected '$DOCKER_TAG' or '\$(DOCKER_TAG)', got '$mk_tag'"
 fi
 
-compose_tag=$(grep -E 'image:.*moodle-standard:' "$ROOT/docker-compose.yml" | head -1 | sed 's/.*://')
-check_eq "docker-compose tag" "$DOCKER_TAG" "$compose_tag"
+compose_tag=$(grep -E 'WORDPRESS_TAG:-' "$ROOT/docker-compose.yml" | head -1 | sed 's/.*:-//' | tr -d '}')
+check_eq "docker-compose default tag" "$DOCKER_TAG" "$compose_tag"
 
-if grep -qE 'public/admin/cli' "$ROOT/scripts/moodle-run.sh" "$ROOT/scripts/setup/moodle.sh" 2>/dev/null; then
-    err "Scripts reference wrong CLI path public/admin/cli (Moodle 5.2 uses admin/cli at root)"
-fi
+compose_mariadb=$(grep -E 'image: mariadb:' "$ROOT/docker-compose.yml" | head -1 | sed 's/.*mariadb://')
+check_eq "docker-compose MariaDB version" "$MARIADB_VERSION" "$compose_mariadb"
+
+gcb_wp=$(grep -E '_WORDPRESS_VERSION:' "$ROOT/cloudbuild.yaml" | head -1 | awk '{print $2}')
+check_eq "cloudbuild WORDPRESS_VERSION" "$WORDPRESS_VERSION" "$gcb_wp"
 
 if (( errors == 0 )); then
-    echo "OK: build manifest consistent (Moodle ${MOODLE_VERSION}, PHP ${PHP_VERSION}, tag ${DOCKER_TAG})"
+    echo "OK: build manifest consistent (Debian ${DEBIAN_VERSION}, WordPress ${WORDPRESS_VERSION}, PHP ${PHP_VERSION}, tag ${DOCKER_TAG})"
     exit 0
 fi
 

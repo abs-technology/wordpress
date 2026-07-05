@@ -25,7 +25,7 @@ php_conf_set "listen.group" "$WEB_SERVER_DAEMON_GROUP" "$PHP_FPM_WWW_CONF"
 php_conf_set "listen.mode" "0660" "$PHP_FPM_WWW_CONF"
 php_conf_set "user" "$WEB_SERVER_DAEMON_USER" "$PHP_FPM_WWW_CONF"
 php_conf_set "group" "$WEB_SERVER_DAEMON_GROUP" "$PHP_FPM_WWW_CONF"
-php_conf_set "chdir" "$MOODLE_DIR" "$PHP_FPM_WWW_CONF"
+php_conf_set "chdir" "$WORDPRESS_DIR" "$PHP_FPM_WWW_CONF"
 
 
 php_conf_set "memory_limit" "$PHP_MEMORY_LIMIT" "$PHP_INI_PATH"
@@ -37,7 +37,8 @@ php_conf_set "max_file_uploads" "$PHP_MAX_FILE_UPLOADS" "$PHP_INI_PATH"
 php_conf_set "expose_php" "Off" "$PHP_INI_PATH"
 php_conf_set "date.timezone" "Asia/Ho_Chi_Minh" "$PHP_INI_PATH"
 
-# Update session save path to use dynamic Moodle data directory
-sed -i "s|/var/www/moodledata|$MOODLE_DATA_DIR|g" "$PHP_INI_PATH"
+if [[ "${WORDPRESS_SSLPROXY}" == "yes" || "${WORDPRESS_REVERSEPROXY}" == "yes" ]]; then
+    php_conf_set "session.cookie_secure" "1" "$PHP_INI_PATH"
+fi
 
 info "PHP setup finished."

@@ -36,7 +36,7 @@ generate_cron_conf() {
     mkdir -p /etc/cron.d
     if "$clean"; then
         cat > "/etc/cron.d/${service_name}" <<CRON_EOF
-# Cron job for Absi Technology Moodle service
+# Cron job for Absi Technology WordPress service
 ${schedule} ${run_as} ${cmd}
 CRON_EOF
     else

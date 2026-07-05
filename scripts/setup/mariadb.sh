@@ -7,19 +7,37 @@ set -o pipefail
 . /scripts/lib/config.sh
 . /scripts/lib/mariadb.sh
 
-# Load centralized configuration
 load_config
+
+DB_INIT_MARKER="${WORDPRESS_BACKUP_DIR}/.absi_db_initialized"
+
+if [[ -f "$DB_INIT_MARKER" ]]; then
+    info "Database bootstrap already completed ($DB_INIT_MARKER). Skipping root provisioning."
+    check_user_connection() {
+        echo "SELECT 1" | mariadb_remote_execute \
+            "$MARIADB_HOST" "$MARIADB_PORT_NUMBER" \
+            "$MARIADB_DATABASE" "$MARIADB_USER" "$MARIADB_PASSWORD"
+    }
+    if retry_while "check_user_connection" 30 2; then
+        info "Application database user verified."
+    else
+        error "Database user connection failed after bootstrap marker exists."
+        exit 1
+    fi
+    exit 0
+fi
+
+if [[ -z "$MARIADB_ROOT_PASSWORD" ]]; then
+    error "MARIADB_ROOT_PASSWORD is required for first-time database bootstrap."
+    exit 1
+fi
 
 info "Starting MariaDB Client setup for Absi Technology..."
 
-# 1. Wait for MariaDB to be ready
 check_db_server_connection() {
     echo "SELECT 1" | mariadb_remote_execute \
-        "$MARIADB_HOST" \
-        "$MARIADB_PORT_NUMBER" \
-        "$MARIADB_DATABASE" \
-        "root" \
-        "$MARIADB_ROOT_PASSWORD"
+        "$MARIADB_HOST" "$MARIADB_PORT_NUMBER" \
+        "$MARIADB_DATABASE" "root" "$MARIADB_ROOT_PASSWORD"
 }
 
 info "Waiting for database server to be ready..."
@@ -29,14 +47,9 @@ if ! retry_while "check_db_server_connection" 60 5; then
 fi
 info "Database server is ready."
 
-# Check and configure server character set
 info "Checking MariaDB server character set configuration..."
 server_charset=$(echo "SHOW VARIABLES LIKE 'character_set_server';" | mariadb_remote_execute \
-    "$MARIADB_HOST" \
-    "$MARIADB_PORT_NUMBER" \
-    "" \
-    "root" \
-    "$MARIADB_ROOT_PASSWORD" | cut -f2)
+    "$MARIADB_HOST" "$MARIADB_PORT_NUMBER" "" "root" "$MARIADB_ROOT_PASSWORD" | cut -f2)
 
 info "Server character set: $server_charset"
 
@@ -51,7 +64,6 @@ EOF_SQL
     info "Server character set updated to utf8mb4"
 fi
 
-# 2. Ensure database exists
 mariadb_ensure_database_exists "$MARIADB_DATABASE" \
     --character-set "$MARIADB_CHARACTER_SET" \
     --collate "$MARIADB_COLLATE" \
@@ -59,27 +71,21 @@ mariadb_ensure_database_exists "$MARIADB_DATABASE" \
     --port "$MARIADB_PORT_NUMBER" \
     -u "root" -p "$MARIADB_ROOT_PASSWORD"
 
-# 3. Ensure user exists
 mariadb_ensure_user_exists "$MARIADB_USER" \
     -p "$MARIADB_PASSWORD" \
     --host "$MARIADB_HOST" \
     --port "$MARIADB_PORT_NUMBER" \
     --root-user "root" --root-password "$MARIADB_ROOT_PASSWORD"
 
-# 4. Grant privileges
 mariadb_ensure_user_has_database_privileges "$MARIADB_USER" "$MARIADB_DATABASE" "ALL" \
     --host "$MARIADB_HOST" \
     --port "$MARIADB_PORT_NUMBER" \
     --root-user "root" --root-password "$MARIADB_ROOT_PASSWORD"
 
-# 5. Verify application user connection
 check_user_connection() {
     echo "SELECT 1" | mariadb_remote_execute \
-        "$MARIADB_HOST" \
-        "$MARIADB_PORT_NUMBER" \
-        "$MARIADB_DATABASE" \
-        "$MARIADB_USER" \
-        "$MARIADB_PASSWORD"
+        "$MARIADB_HOST" "$MARIADB_PORT_NUMBER" \
+        "$MARIADB_DATABASE" "$MARIADB_USER" "$MARIADB_PASSWORD"
 }
 
 info "Verifying application user connection..."
@@ -87,7 +93,9 @@ if ! retry_while "check_user_connection" 10 2; then
     error "Failed to connect with user $MARIADB_USER!"
     exit 1
 fi
-info "User connection verified."
 
+mkdir -p "$WORDPRESS_BACKUP_DIR"
+touch "$DB_INIT_MARKER"
+chown "${APP_USER}:${APP_GROUP}" "$DB_INIT_MARKER" 2>/dev/null || true
+info "Database bootstrap completed. Marker: $DB_INIT_MARKER"
 info "MariaDB client setup finished."
-

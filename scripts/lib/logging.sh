@@ -146,7 +146,7 @@ indent() {
 # Enable debug mode by default
 export DEBUG=false
 export COLOR_LOGS=true
-export MODULE_NAME="abstechnology-moodle"
+export MODULE_NAME="abstechnology-wordpress"
 
 # Log library initialization
 debug "Logging library initialized"

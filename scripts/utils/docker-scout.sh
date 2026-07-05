@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# docker-scout.sh — Build, scan, gate-keep, and push Moodle Docker image.
+# docker-scout.sh — Build, scan, gate-keep, and push WordPress Docker image.
 #
 # Mục đích:
 #   - Build image với SBOM + Provenance attestations (bắt buộc cho supply-chain).
@@ -24,7 +24,7 @@
 #   recommendations  Gợi ý nâng cấp base image / fix CVE.
 #
 # Cấu hình qua env vars (hoặc CLI flag, xem --help):
-#   IMAGE         Tên image, ví dụ abstechnology/moodle-standard (bắt buộc).
+#   IMAGE         Tên image, ví dụ abstechnology/wordpress-standard (bắt buộc).
 #   TAG           Tag, ví dụ 4.5.11 (bắt buộc).
 #   PLATFORMS     linux/amd64[,linux/arm64]. Mặc định linux/amd64.
 #                 Multi-arch: list nhiều platform cách nhau dấu phẩy.
@@ -34,7 +34,7 @@
 #   ORG           Docker Hub org dùng cho policy lookup (mặc định lấy từ IMAGE).
 #   DOCKERFILE    Đường dẫn Dockerfile (mặc định ./Dockerfile).
 #   CONTEXT       Build context (mặc định ./).
-#   BUILD_ARGS    Chuỗi build args, vd "MOODLE_VERSION=4.5.11 PHP_VERSION=8.2".
+#   BUILD_ARGS    Chuỗi build args, vd "WORDPRESS_VERSION=7.0 PHP_VERSION=8.4".
 #   PUSH_ON_FAIL  yes|no — push kể cả khi policy fail (KHÔNG khuyến khích).
 #   SKIP_BUILD    yes|no — release dùng image đã có sẵn local.
 #   ONLY_SEVERITY critical,high  — severity scan CVE.
@@ -45,9 +45,9 @@
 #                 Cloud (`--driver cloud`); build hoàn toàn trên máy local.
 #
 # Ví dụ:
-#   IMAGE=abstechnology/moodle-standard TAG=4.5.11 ./scripts/utils/docker-scout.sh release
-#   IMAGE=abstechnology/moodle-standard TAG=4.5.11 ./scripts/utils/docker-scout.sh policy
-#   ./scripts/utils/docker-scout.sh quickview --image abstechnology/moodle-standard:4.5.11
+#   IMAGE=abstechnology/wordpress-standard TAG=7.0-r1 ./scripts/utils/docker-scout.sh release
+#   IMAGE=abstechnology/wordpress-standard TAG=7.0-r1 ./scripts/utils/docker-scout.sh policy
+#   ./scripts/utils/docker-scout.sh quickview --image abstechnology/wordpress-standard:7.0-r1
 # =============================================================================
 
 set -euo pipefail
@@ -164,7 +164,7 @@ ensure_required_vars() {
     [[ -z "${TAG}"   ]] && missing+=("TAG")
     if (( ${#missing[@]} )); then
         err "Thiếu biến: ${missing[*]}"
-        err "Ví dụ: IMAGE=abstechnology/moodle-standard TAG=4.5.11 $0 $CMD"
+        err "Ví dụ: IMAGE=abstechnology/wordpress-standard TAG=7.0-r1 $0 $CMD"
         exit 2
     fi
     if [[ -z "${ORG}" ]]; then
